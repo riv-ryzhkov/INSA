@@ -1,0 +1,83 @@
+/*{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "Current File",
+            "request": "launch",
+            "mainClass": "${file}"
+        },
+        {
+            "type": "java",
+            "name": "Des_chiffres_et_des_lettres",
+            "request": "launch",
+            "mainClass": "Des_chiffres_et_des_lettres",
+            "projectName": "Projet Info_3c02d203"
+        },
+        {
+            "type": "java",
+            "name": "Lettres",
+            "request": "launch",
+            "mainClass": "Librairie.Lettres",
+            "projectName": "Projet Info_3c02d203"
+        },
+        {
+            "type": "java",
+            "name": "Test",
+            "request": "launch",
+            "mainClass": "Test",
+            "projectName": "Projet Info_3c02d203"
+        }
+    ]
+}*/
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "type": "java",
+            "name": "DesChiffresEtDesLettresGUI",
+            "request": "launch",
+            "mainClass": "DesChiffresEtDesLettresGUI",
+            "projectName": "Projet Info_78395c21"
+        },
+        {
+            "type": "java",
+            "name": "JeuInterface",
+            "request": "launch",
+            "mainClass": "Librairie.JeuInterface",
+            "projectName": "Projet Info_78395c21"
+        },
+        {
+            "type": "java",
+            "name": "Des_chiffres_et_des_lettres",
+            "request": "launch",
+            "mainClass": "Des_chiffres_et_des_lettres",
+            "projectName": "Projet Info_78395c21"
+        },
+        {
+            "type": "java",
+            "name": "Des_chiffres_et_des_lettres",
+            "request": "launch",
+            "mainClass": "Librairie.Des_chiffres_et_des_lettres",
+            "projectName": "Projet Info_78395c21"
+        },
+        {
+            "type": "java",
+            "name": "Des_chiffres_et_des_lettres",
+            "request": "launch",
+            "mainClass": "Des_chiffres_et_des_lettres",
+            "projectName": "Projet Info_3c02d203"
+        },
+        {
+            "type": "java",
+            "name": "Launch DesChiffresEtDesLettresGUI",
+            "request": "launch",
+            "mainClass": "Librairie.DesChiffresEtDesLettresGUI",
+            "vmArgs": "--module-path C:/Java/openjfx-23.0.1_windows-x64_bin-sdk/javafx-sdk-23.0.1/lib --add-modules javafx.controls,javafx.fxml"
+        }
+    ]
+  }
+  

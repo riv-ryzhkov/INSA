@@ -1,0 +1,69 @@
+import java.io.*;
+import java.net.*;
+import java.util.Scanner;
+
+public class JOUEUR {
+	private static final String HOST = "localhost"; // Adresse du serveur
+	private static final int PORT = 12345;          // Port du serveur
+
+	public static void main(String[] args) {
+		try (Socket socket = new Socket(HOST, PORT);
+			BufferedReader in = new BufferedReader(new InputStreamReader(socket.getInputStream()));
+			PrintWriter out = new PrintWriter(socket.getOutputStream(), true)) {
+
+			System.out.println("Connecté au serveur. En attente des instructions...");
+			Scanner lireLigne = new Scanner(System.in);
+
+			String serverMessage;
+			while ((serverMessage = in.readLine()) != null) {
+				if(serverMessage.equals("FIN_DU_JEU")){
+					System.out.println("Partie terminée!");
+					break;
+				}
+
+				System.out.println(serverMessage);
+				// Si le message indique la fin du jeu, sortir proprement
+				if (serverMessage.contains("Le jeu est terminé")) {
+					System.out.println("Fermeture de la connexion...");
+					break;
+				}
+				// Si le serveur demande une réponse, l'utilisateur peut écrire son entrée
+				if (serverMessage.contains("Entrée") ||
+					serverMessage.contains("Entrez") || 
+					serverMessage.contains("TEMPS ECOULE") ||
+					serverMessage.contains("Tentez un autre mot") ||
+					serverMessage.contains("Mot non present dans le dictionnaire.") ||
+					serverMessage.contains("prénom") ||
+					serverMessage.contains("Mot invalide, utilisez uniquement les lettres disponibles.")||
+					serverMessage.contains("Le mot a dejà ete trouve") ||
+					serverMessage.contains("vide") ||
+					serverMessage.contains("Les nombres à votre disposition : ") ||
+					serverMessage.contains("Resultat de l'opération : ") ||
+					serverMessage.contains("Essayez encore") ||
+					serverMessage.contains("Nombres dejà utilisés")) {
+					
+					System.out.print(" - ");
+					String userResponse = lireLigne.nextLine();
+					out.println(userResponse); // Envoyer la réponse au serveur
+						// Permet d'arrêter si l'utilisateur veut quitter
+					if (userResponse.equalsIgnoreCase("STOP")) {
+						System.out.println("Fin de la partie.");
+						break;
+					}
+				}
+				
+			}
+			lireLigne.close();
+			socket.close();
+		 // Attendre un peu avant de fermer
+		Thread.sleep(2000);
+			
+		} catch (IOException e) {
+				System.err.println("Erreur de communication avec le serveur : " + e.getMessage());
+		} catch (InterruptedException e) {
+					System.err.println("Interruption lors de l'attente de fermeture");
+		}
+		System.out.println("Connexion terminée.");
+		System.exit(0);
+	}
+}

@@ -1,0 +1,395 @@
+
+import java.util.Scanner;
+import java.util.Random;
+
+public class BatailleNavale {
+    // Définition de la flotte et de la taille des bateaux
+    static final int[][] FLOTTE = {
+        {4, 1}, // 1 Cuirassé
+        {3, 2}, // 2 Croiseurs
+        {2, 3}, // 3 Destroyers
+        {1, 4}  // 4 Torpilleurs
+    };
+    
+// définition des heatmaps du joueur et de l'adversaire
+
+static int[][] heatmapJ1 = new int[10][10];
+static int[][] heatmapJ2 = new int[10][10];
+static int[][] heatmapJoueur = new int[10][10];
+static int[][] heatmapOrdi = new int[10][10];
+    
+     // ================= IA CHASSE =================
+
+    static int cibleL = -1;
+    static int cibleC = -1;
+    
+    // ================= JEU JOUEUR vs JOUEUR ================= 
+
+public static void jouerJoueurContreJoueur(int[][] grilleJ1, int[][] grilleJ2) {
+    boolean tourJ1 = true;
+    while (true) {
+        if (tourJ1) {
+            System.out.println("\n--- AU TOUR DU JOUEUR 1 ---");
+            afficherGrille(grilleJ2, true);
+            
+            proposerSuggestion(grilleJ2, heatmapJ1);	// heatmap et sugg de coups
+            
+            if (tirerHumain(grilleJ2, heatmapJ1)) {
+                if (flotteCoulee(grilleJ2)) {
+                    System.out.println("LE JOUEUR 1 A GAGNE !");
+                    break;
+                }
+            } else tourJ1 = false; 
+        } else {
+            System.out.println("\n--- AU TOUR DU JOUEUR 2 ---");
+            afficherGrille(grilleJ1, true);
+            
+            proposerSuggestion(grilleJ1, heatmapJ2);	// heatmap et sugg de coups
+
+            if (tirerHumain(grilleJ1, heatmapJ2)) {
+                if (flotteCoulee(grilleJ1)) {
+                    System.out.println("LE JOUEUR 2 A GAGNE !");
+                    break;
+                }
+            } else tourJ1 = true;
+        }
+    }
+}
+    // ================= DEBUT, MAIN ================= 
+
+    static Scanner lecteur = new Scanner(System.in);
+    static Random hasard = new Random();
+
+    public static void main(String[] args) {
+        System.out.println("Bienvenue dans le jeu bataille navale");
+        System.out.println("mode joueur c joueur -> 1");
+        System.out.println("mode joueur c ordi -> 2");
+        
+        int choix_mode = Lire.i();
+
+        if (choix_mode == 1) {
+            int[][] grilleJ1 = new int[10][10];
+            int[][] grilleJ2 = new int[10][10];
+
+            System.out.println("\n--- JOUEUR 1 : PLACEZ VOS BATEAUX ---");
+            placerTouteLaFlotte(grilleJ1);
+
+            System.out.println("\n--- JOUEUR 2 : PLACEZ VOS BATEAUX ---");
+            placerTouteLaFlotte(grilleJ2);
+
+            jouerJoueurContreJoueur(grilleJ1, grilleJ2);
+            
+            
+        } else if (choix_mode == 2) {
+			int[][] grilleJoueur = new int[10][10];
+			int[][] grilleOrdi = new int[10][10];
+			
+			System.out.println("\nChoisissez la difficulté de l'IA :");
+            System.out.println("1 -> Tir aléatoire");
+            System.out.println("2 -> Chasse-ciblage");
+            int difficulte = Lire.i();
+			
+			System.out.println("\n--- JOUEUR : PLACEZ VOS BATEAUX ---");
+			placerTouteLaFlotte(grilleJoueur);
+			
+			System.out.println("\n--- L'ORDINATEUR PLACE SES BATEAUX ---");
+			placerFlotteAleatoire(grilleOrdi);
+			
+			jouerJoueurContreOrdi(grilleJoueur, grilleOrdi, difficulte);
+		}
+          
+}
+
+    // ================= PLACEMENT HUMAIN ================= 
+
+    public static void placerTouteLaFlotte(int[][] grille) {
+        for (int[] typeNavire : FLOTTE) {
+            int taille = typeNavire[0];
+            int quantite = typeNavire[1];
+            String nom = NomBateau(taille);
+
+            for (int i = 0; i < quantite; i++) {
+                afficherGrille(grille, false); 
+                placerBateauManuel(grille, taille, nom + " n°" + (i + 1));
+            }
+        }
+    }
+
+    public static void placerBateauManuel(int[][] laGrille, int taille, String nom) {
+        boolean placementValide = false;
+        while (!placementValide) {
+            System.out.println("\n--- Placement : " + nom + " (" + taille + " cases) ---");
+            
+            boolean horizontal = true;
+            if (taille > 1) {
+                System.out.print("Orientation (H = Horizontal, V = Vertical) : ");
+                String input = lecteur.next();
+                horizontal = input.equalsIgnoreCase("H");
+            }
+
+            System.out.print("Position (ex: A5) : ");
+            String pos = lecteur.next().toUpperCase();
+            
+            if (pos.length() < 2 || pos.charAt(0) < 'A' || pos.charAt(0) > 'J') {
+                System.out.println("Erreur : Position invalide.");
+                continue;
+            }
+
+            int ligne = pos.charAt(0) - 'A';
+            int col;
+            try {
+                col = Integer.parseInt(pos.substring(1));
+            } catch (Exception e) {
+                System.out.println("Erreur : Colonne invalide.");
+                continue;
+            }
+
+            if (estPlacementPossible(laGrille, ligne, col, taille, horizontal)) {
+                for (int i = 0; i < taille; i++) {
+                    if (horizontal) laGrille[ligne][col + i] = taille;
+                    else laGrille[ligne + i][col] = taille;
+                }
+                placementValide = true;
+            } else {
+                System.out.println("ERREUR : Impossible de placer ici (hors grille ou collision).");
+            }
+        }
+    }
+
+    public static boolean estPlacementPossible(int[][] grille, int l, int c, int taille, boolean horiz) {
+        if (horiz) {
+            if (c + taille > 10 || c < 0) return false;
+        } else {
+            if (l + taille > 10 || l < 0) return false;
+        }
+
+        for (int i = 0; i < taille; i++) {
+            int r = horiz ? l : l + i;
+            int colIndex = horiz ? c + i : c;
+
+            for (int dr = -1; dr <= 1; dr++) {
+                for (int dc = -1; dc <= 1; dc++) {
+                    int voisinL = r + dr;
+                    int voisinC = colIndex + dc;
+                    if (voisinL >= 0 && voisinL < 10 && voisinC >= 0 && voisinC < 10) {
+                        if (grille[voisinL][voisinC] != 0) return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+    
+    
+    // ================= PLACEMENT ORDI ================= 
+
+	public static void placerFlotteAleatoire(int[][] grille) {
+        for (int[] type : FLOTTE) {
+            int taille = type[0];
+            int quantite = type[1];
+
+            for (int i = 0; i < quantite; i++) {
+                boolean place = false;
+                while (!place) {
+                    boolean horiz = Math.random() < 0.5;
+                    int l = (int)(Math.random() * 10);
+                    int c = (int)(Math.random() * 10);
+
+                    if (estPlacementPossible(grille, l, c, taille, horiz)) {
+                        for (int k = 0; k < taille; k++) {
+                            if (horiz) grille[l][c + k] = taille;
+                            else grille[l + k][c] = taille;
+                        }
+                        place = true;
+                    }
+                }
+            }
+        }
+    }
+
+
+    // ================= JEU JOUEUR vs ORDI ================= 
+
+    public static void jouerJoueurContreOrdi(int[][] joueur, int[][] ordi, int difficulte) {
+        boolean tourJoueur = true;
+        while (true) {
+            if (tourJoueur) {
+                System.out.println("\n--- VOTRE TOUR ---");
+                afficherGrille(ordi, true);
+                
+                proposerSuggestion(ordi, heatmapJoueur);
+                
+                if (tirerHumain(ordi, heatmapJoueur)) {
+                    if (flotteCoulee(ordi)) {
+                        System.out.println("VOUS AVEZ GAGNE !");
+                        break;
+                    }
+                } else tourJoueur = false;
+
+            } else {
+                System.out.println("\n--- TOUR DE L'ORDINATEUR ---");
+                if (tirerOrdi(joueur, heatmapOrdi, difficulte)) {
+                    if (flotteCoulee(joueur)) {
+                        System.out.println("L'ORDINATEUR A GAGNE");
+                        break;
+                    }
+                } else tourJoueur = true;
+            }
+        }
+    }
+    
+    
+    // ================= TIR HUMAIN ================= 
+    
+    public static boolean tirerHumain(int[][] grille, int [][] heatmap) {
+        System.out.print("Tir (ex: B3) : ");
+        String pos = lecteur.next().toUpperCase();
+        if (pos.length() < 2) return false;
+        int l = pos.charAt(0) - 'A';
+        int c = Integer.parseInt(pos.substring(1));
+
+        if (l < 0 || l > 9 || c < 0 || c > 9) {
+            System.out.println("Hors grille.");
+            return false;
+        }
+
+        if (grille[l][c] < 0) {
+            System.out.println("Déjà tiré ici.");
+            return false;
+        }
+        
+        heatmap[l][c]++;	// réactualise la heatmap à chaque coup
+
+        if (grille[l][c] == 0) {
+            grille[l][c] = -1; 
+            System.out.println("A l'eau !");
+            return false;
+        } else {
+            int taille = grille[l][c];
+            grille[l][c] = -2; 
+            if (bateauCoule(grille, taille)) {
+                System.out.println("Touché et COULE !");
+            } else {
+                System.out.println("TOUCHE !");
+            }
+            return true;
+        }
+    }
+    
+    
+    // ================= TIR ORDI ================= 
+    
+    public static boolean tirerOrdi(int[][] grille, int [][] heatmap, int difficulte) {
+        int l=-1, c=-1;
+        if (difficulte == 2 && cibleL != -1) {
+            int[][] dirs = {{-1,0},{1,0},{0,-1},{0,1}};
+            for (int[] d : dirs) {
+                int nl = cibleL + d[0];
+                int nc = cibleC + d[1];
+                if (nl >= 0 && nl < 10 && nc >= 0 && nc < 10 && grille[nl][nc] >= 0) {
+                    l = nl;
+                    c = nc;
+                    break;
+                }
+            }
+        }
+
+        if (l == -1) {
+            do {
+                l = (int)(Math.random() * 10);
+                c = (int)(Math.random() * 10);
+            } while (grille[l][c] < 0);
+        }
+
+        heatmap[l][c]++;
+
+        System.out.println("L'ordinateur tire en " + (char)('A' + l) + c);
+
+        if (grille[l][c] == 0) {
+            grille[l][c] = -1;
+            return false;
+        } else {
+            int taille = grille[l][c];
+            grille[l][c] = -2;
+
+            cibleL = l;
+            cibleC = c;
+
+            if (bateauCoule(grille, taille)) {
+                System.out.println("L'ordinateur a coulé un bateau !");
+                cibleL = -1;
+                cibleC = -1;
+            } else {
+                System.out.println("L'ordinateur touche !");
+            }
+            return true;
+        }
+    }
+
+    public static boolean bateauCoule(int[][] grille, int taille) {
+        for (int i = 0; i < 10; i++)
+            for (int j = 0; j < 10; j++)
+                if (grille[i][j] == taille) return false;
+        return true;
+    }
+
+    public static boolean flotteCoulee(int[][] grille) {
+        for (int i = 0; i < 10; i++)
+            for (int j = 0; j < 10; j++)
+                if (grille[i][j] > 0) return false;
+        return true;
+    }
+
+	// ================= SUGGESTION DE COUP =================
+	
+    public static void proposerSuggestion(int[][] grille, int[][] heatmap) {
+
+        System.out.print("Voulez-vous une suggestion ? (O/N) : ");
+        if (!lecteur.next().equalsIgnoreCase("O")) return;
+
+        int min = Integer.MAX_VALUE;
+        int bestL = -1, bestC = -1;
+
+        for (int i = 0; i < 10; i++) {
+            for (int j = 0; j < 10; j++) {
+                if (grille[i][j] >= 0 && heatmap[i][j] < min) {
+                    min = heatmap[i][j];
+                    bestL = i;
+                    bestC = j;
+                }
+            }
+        }
+
+        if (bestL != -1) {
+            System.out.println("Suggestion : " + (char)('A' + bestL) + bestC);
+        }
+    }
+
+   // ================= AFFICHAGE ================= 
+
+    public static void afficherGrille(int[][] grille, boolean cacher) {
+        System.out.println("\n   0 1 2 3 4 5 6 7 8 9");
+        for (int i = 0; i < 10; i++) {
+            System.out.print((char)('A' + i) + "  ");
+            for (int j = 0; j < 10; j++) {
+                int v = grille[i][j];
+                if (v == 0) System.out.print("~ ");
+                else if (v == -1) System.out.print("X "); //eau
+                else if (v == -2) System.out.print("* "); // touché
+                else if (cacher) System.out.print("~ "); // bateaux adverses cachés
+                else System.out.print(NomBateau(v).charAt(0) + " ");
+            }
+            System.out.println();
+        }
+    }
+
+    public static String NomBateau(int taille) {
+        switch (taille) {
+            case 4: return "Cuirassé";
+            case 3: return "Croiseur";
+            case 2: return "Destroyer";
+            case 1: return "Torpilleur";
+            default: return "Navire";
+        }
+    }
+}

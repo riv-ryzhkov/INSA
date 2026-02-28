@@ -1,0 +1,11 @@
+Algo Test
+Variables
+i, j = entiers
+i = 3
+Début
+Ecrire (donnez la valeur de j)
+Lire(j)
+Si i<j alors
+	Ecrire (OK!)
+FinSi
+Fin

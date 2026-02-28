@@ -1,0 +1,46 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage{tikz}
+\usetikzlibrary{positioning,shapes.geometric}
+
+\tikzstyle{carre}=[rectangle,rounded corners,draw=red!80,fill=red!10,
+inner ysep=0.2cm,text width=2cm,text centered]
+
+\tikzstyle{losange}=[diamond,draw=blue!80,fill=blue!10, inner
+ysep=0.1cm,text width=1cm,text centered]
+
+\tikzstyle{cercle}=[draw,circle]
+
+\begin{document}
+\begin{tikzpicture}
+\node[carre] (t1) {i=2};
+\node[carre] (t2) [below =of t1] {j=3};
+\node[losange] (t3) [ below = of t2] {Tantque i$<$=20};
+\node[carre] (t4) [below =of t3] {i=i+1};
+\node[carre] (t5) [below =of t4] {Ecrire(i)};
+\node[cercle] (t6) [below =of t5] {\textbullet};
+\node[carre] (t7) [right =of t4] {i=i+1};
+
+\node (aux) [right = 4em of t6]{};
+\node (aux1) [right = 5.85em of t3]{};
+\node (aux2) [left = 4em of t3]{};
+\node (aux3) [left =4em of t5]{};
+\node (aux4) [above = 4em of t7]{};
+\node (aux5) [below = 8.4em of t7]{};
+\node (aux6) [below = 8.4em of t7]{};
+
+\draw[->] (t1.south) to (t2.north) ;
+\draw[->] (t2.south) to (t3.north) ;
+\draw[->] (t3.south) to (t4.north) ;
+\draw[->] (t4.south) to (t5.north) ;
+
+\draw [->](t3.east)|-(aux1.center)node[pos=1.2,align=center]{non}|-
+(aux4.center)-|(t7.north);
+
+\draw [->](t7.south)|-(aux5.center)|-
+(aux6.center)|-(t6.east);
+
+\draw [->](t5.west)|-(aux3.center)|-(aux2.center)|- (t3.west);
+
+\end{tikzpicture}
+\end{document}

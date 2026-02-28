@@ -1,0 +1,49 @@
+
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage{tikz}
+\usetikzlibrary{positioning,shapes.geometric}
+\tikzstyle{carre}=[rectangle,rounded corners,draw=red!80,fill=red!10,
+inner ysep=0.2cm,text width=2cm,text centered]
+\tikzstyle{losange}=[diamond,draw=blue!80,fill=blue!10, inner
+ysep=0.1cm,text width=1cm,text centered]
+\tikzstyle{cercle}=[draw,circle]
+\begin{document}
+\begin{tikzpicture}
+
+
+
+
+
+
+
+
+\node[carre](-1) [ below = of -1]  {i, j : entiers};
+\draw[->] (-1.south) to (-1.north) ;
+\node[carre](0){i = 0};
+\node[carre] (1)[below =of 0] { donnez la valeur de j};
+\draw[->] (0.south) to (1.north) ;
+\node[carre] (2)[below =of 1]{j};
+\draw[->] (1.south) to (2.north) ;
+\node[losange] (3) [below =of 2]{si i$<$j alors};
+\draw[->] (2.south) to (3.north) ;
+\node[carre] (4)[below =of 3] {	 ok!};
+\draw[->] (3.south) to (4.north) ;
+\node[losange] (5) [below =of 4]{tant que i = 2 faire};
+\node (aux5) [right= 4em of 5]{};
+\node (aux5) [right= 4em of 5]{};
+\draw [->](5.east)|-(aux5.center)node[pos=1.3,align=center]{non}|-(aux5.center)|- (5.east);
+\draw[->] (4.south) to (5.north) ;
+\node[carre](6)[below =of 5]{j = 3 + i};
+\draw[->] (5.south) to (6.north) ;
+\node[carre](7)[below =of 6]{i = i + 1};
+\draw[->] (6.south) to (7.north) ;
+\node[cercle] (8) [below =of 7] {\textbullet};
+\node (aux5) [right= 4em of 5]{};
+\node (aux8) [right= 4em of 8]{};
+\draw [->](5.east)|-(aux5.center)node[pos=1.3,align=center]{non}|-(aux8.center)|- (8.east);
+\node (auxtq5) [ left= 4em of 5]{};
+\node (auxtq7) [left = 4em of 7]{};
+\draw [->](7.west)|-(auxtq7.center)node[pos=1.3,align=center]{}|-(auxtq5.center)|- (5.west);
+\end{tikzpicture}
+\end{document}

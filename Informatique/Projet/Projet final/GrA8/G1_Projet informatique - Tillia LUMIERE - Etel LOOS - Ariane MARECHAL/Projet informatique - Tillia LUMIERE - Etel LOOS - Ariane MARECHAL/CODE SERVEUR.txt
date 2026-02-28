@@ -1,0 +1,779 @@
+import java.io.*;
+import java.net.*;
+import java.util.*;
+import java.util.regex.*;
+import java.util.concurrent.*;
+import java.util.concurrent.locks.Lock;
+import java.util.concurrent.locks.ReentrantLock;
+
+public class SERVEUR {
+    private static final int PORT = 12345; // Port d'ecoute du serveur
+    private static final int NB_MANCHES = 10; // Nombre de manches
+    private static final List<Integer> NBRDISPO = Arrays.asList(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 25, 50, 75, 100);//Liste disponibles pour générer les nombres disponibles
+    private static Random random = new Random();
+    private static Set<String> DICTIONNAIRE = new HashSet<>(); // Dictionnaire des mots valides
+    private static HashSet<String> motsUtilises = new HashSet<>(); // Mots déjà utilisé
+    private static String lettresParTour; // Variable pour stocker les lettres du tour actuel
+    private static List<Integer> nombresParTour; // Stockage des nombres du tour actuel
+    private static int cibleParTour; // Stockage du nombre cible
+    private static int nombreJoueur1 = 0;
+    private static int nombreJoueur2 = 0;
+    private static boolean tempsEcoule = false; //Pour le timer
+    private static final Map<Integer, Set<String>> motsJoueur = new ConcurrentHashMap<>();
+    private static final Map<Integer, Integer> scores = new ConcurrentHashMap<>(); 
+    private static final Map<Integer, String> prenomsJoueurs = new ConcurrentHashMap<>();
+    private static final Lock motLock = new ReentrantLock(); //Verrou pour la vérification des mots
+    private static final Lock expressionLock = new ReentrantLock(); //Verrou pour la vérification des expressions
+    private static final Lock lockCommunication = new ReentrantLock(); //Verrou pour la communication entre le serveur et le client
+	private static final Lock resultatLock = new ReentrantLock(); // Verrou pour les résultats Chiffres
+    private static final Lock scoreLock = new ReentrantLock(); //Verrou pour la mise à jour des scores
+    private static final Object tourSync = new Object(); 
+    private static final Object generationLock = new Object(); 
+   
+    private static volatile int nombreJoueursTermines = 0;
+    
+    public static void main(String[] args) {
+		chargerDictionnaire("DICTIONNAIRE.txt");
+
+		ExecutorService jeu = Executors.newFixedThreadPool(2);
+
+		try (ServerSocket serverSocket = new ServerSocket(PORT)) {
+			System.out.println("Serveur prêt. En attente de joueurs...");
+			Socket joueur1 = serverSocket.accept();
+			System.out.println("Joueur 1 connecte !");
+			Socket joueur2 = serverSocket.accept();
+			System.out.println("Joueur 2 connecte !");
+
+			jeu.submit(new GestionJoueur(joueur1, joueur2, 1));
+			jeu.submit(new GestionJoueur(joueur2, joueur1, 2));
+		} catch (IOException e) {
+			e.printStackTrace();
+			System.err.println("Erreur lors de la gestion des joueurs !! : " + e.getMessage());
+		} finally {
+		jeu.shutdown();
+		}
+	}
+
+	static class GestionJoueur implements Runnable {
+		private final Socket playerSocket;
+		private final Socket opponentSocket;
+		private final int joueurId;
+		
+		public GestionJoueur(Socket playerSocket, Socket opponentSocket, int joueurId) {
+			this.playerSocket = playerSocket;
+			this.opponentSocket = opponentSocket;
+			this.joueurId = joueurId;
+			motsJoueur.putIfAbsent(joueurId, new HashSet<>()); //Initialisation de l'ensemble des mots pour ce joueur, et de manière atomique ie. sans interférences d'autres thread
+		}
+
+		
+        @Override
+        public void run() {
+            try (
+				BufferedReader in = new BufferedReader(new InputStreamReader(playerSocket.getInputStream()));
+				PrintWriter out = new PrintWriter(playerSocket.getOutputStream(), true)
+            ) {
+				//Demande des noms des joueurs
+				saisiePrenom(out, in, joueurId);
+				
+				envoyerMessage(out, "Joueurs connectés : " + prenomsJoueurs.get(1) + " VS " + prenomsJoueurs.get(2));
+				
+				//itération pour les manches
+				for (int manche = 1; manche <= NB_MANCHES; manche++) {
+
+					envoyerMessage(out, "***************Manche " + manche + " ***************\n \n");
+					attendreAutreJoueur();
+
+					if (manche % 2 == 1) {
+						modeLettres(out, in, joueurId);
+						attendreAutreJoueur();
+					} else {
+						modeChiffres(out, in, joueurId);
+						attendreAutreJoueur();
+					}
+					attendreAutreJoueur();
+
+					scoreLock.lock();
+					try {
+						afficherScores(out);
+					} finally {
+						scoreLock.unlock();
+					}
+				}
+				attendreAutreJoueur();
+				
+				scoreLock.lock();
+				try {
+					afficherScoreFinal(out);
+					Thread.sleep(50000);
+					envoyerMessage(out, "Le jeu est terminée. Merci d'avoir joué!");
+					Thread.sleep(100000);
+					envoyerMessage(out, "FIN_DU_JEU");
+				} catch (InterruptedException e){
+					Thread.currentThread().interrupt();
+				} finally {
+					scoreLock.unlock();
+				}
+				
+				attendreAutreJoueur();
+				
+            } catch (IOException e) {
+				System.err.println("Erreur lors de la gestion des joueurs !!!!! : " + e.getMessage());
+                e.printStackTrace(); 
+			} finally {
+				try {
+					if (!playerSocket.isClosed()) {
+					playerSocket.close();
+					}	
+				} catch (IOException e) {
+					System.err.println("Erreur lors de la fermeture du socket : " + e.getMessage());
+				}
+            }
+      }  
+
+		private void saisiePrenom(PrintWriter out, BufferedReader in, int joueurId) throws IOException {
+			envoyerMessage(out, "Vous êtes dans le jeu DES CHIFFRES ET DES LETTRES, Quel est votre prénom? ");
+			String prenom = "";
+			while (prenom.isEmpty()) {
+				prenom = in.readLine().trim();
+				if (prenom.isEmpty()) {
+					envoyerMessage(out, "Le prénom ne peut pas être vide. Veuillez réessayer: ");
+				}
+			}
+			prenomsJoueurs.put(joueurId, prenom);
+			attendreAutreJoueur();
+	}
+	
+	
+		//Méthode permettant d'envoyer les messages au client pour pouvoir les afficher 
+	    private static void envoyerMessage(PrintWriter out, String Message){
+		lockCommunication.lock();
+		try {
+			out.println(Message);
+			out.flush();
+		} finally {
+			lockCommunication.unlock();
+		}
+	}
+		
+		private void afficherScores(PrintWriter out) {
+			envoyerMessage(out, "Scores actuels : ");
+			envoyerMessage(out, prenomsJoueurs.get(1) + " : " + scores.get(1) + " points");
+			envoyerMessage(out, prenomsJoueurs.get(2) + " : " + scores.get(2) + " points\n \n");
+			try {
+					Thread.sleep(3000);
+				} catch (InterruptedException e){
+					Thread.currentThread().interrupt();
+				}
+		}
+		
+		private void afficherScoreFinal(PrintWriter out){
+			envoyerMessage(out, " =-=-=-=-=-=-=-=-=-=-=-=-=-=-==-=-=-=-==--=-=-=-=-=-=-=--==--=--=--");
+			envoyerMessage(out, "LES SCORES FINAUX : ");
+			if(scores.get(1) > scores.get(2)){
+				envoyerMessage(out, (prenomsJoueurs.get(1) + " gagne ! ").toUpperCase());
+			} else if (scores.get(1) < scores.get(2)){
+				envoyerMessage(out, (prenomsJoueurs.get(2) + " gagne ! ").toUpperCase());
+			} else {
+				envoyerMessage(out, "Vous êtes à égalité");
+			}
+		}
+		
+		//Méthode pour attendre l'autre joueur permettant de gérer la synchronisation des deux joueurs
+		private static void attendreAutreJoueur(){
+			synchronized (tourSync) {
+				nombreJoueursTermines++;
+				if(nombreJoueursTermines == 2){
+					nombreJoueursTermines = 0;
+					tourSync.notifyAll();
+				} else {
+					try { 
+						tourSync.wait();
+					} catch (InterruptedException e) {
+						Thread.currentThread().interrupt();
+					}
+				}
+			}
+		}		
+   
+   //MODE LETTRES
+		public  void modeLettres(PrintWriter out, BufferedReader in, int joueurId) throws IOException {
+			//Generation des lettres aleatoires 
+			envoyerMessage(out, "Vous êtes dans le MODE LETTRES");
+			envoyerMessage(out, "(Précaution, merci de laisser " + prenomsJoueurs.get(1) + " taper entrée en premier)");
+			envoyerMessage(out, "Taper Entrée pour commencer");
+			in.readLine();       
+			attendreAutreJoueur();
+            synchronized (generationLock) {
+                if (lettresParTour == null) {
+                    lettresParTour = genererLettres(10);
+                }
+            }
+			   
+
+			// Vider le buffer de lecture
+			while (in.ready()) {
+				in.readLine();
+			}
+
+			
+			tempsEcoule = false;
+			// Création du thread pour le compte à rebours
+			Thread timer = new Thread(() -> {
+				try {
+					Thread.sleep(30000); // attendre 20 secondes
+					tempsEcoule = true;
+						out.println("------------------TEMPS ECOULE-------------------\n \n \n");
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			});
+
+			//Envoi des conditions initiales
+			String lettresDisponibles = lettresParTour;
+			out.println("\nVous êtes dans le mode Lettres. \nVous disposerez de 30 secondes pour trouver un mot valide");
+			out.println("Voici les lettres dont vous disposez :" + lettresDisponibles);
+			envoyerMessage(out, "Vous avez 30 secondes pour entrer vos mots !");
+			timer.start(); // Démarrer le compte à rebours
+			envoyerMessage(out,"Entrez vos mots maintenant :");
+
+			// Boucle pour la saisie des mots
+			while (!tempsEcoule) {
+				if (in.ready()) {
+					String mot = in.readLine().toUpperCase(); // prendre en majuscule
+					motLock.lock();
+					try{
+						if (estValide(mot, lettresDisponibles)) {
+								if (DICTIONNAIRE.contains(mot)) {
+									if(!motsUtilises.contains(mot)){
+										motsUtilises.add(mot);
+											motsJoueur.get(joueurId).add(mot);
+											envoyerMessage(out, "Le mot est valide : " + mot + "\nTentez un autre mot");
+									} else {
+										envoyerMessage(out, "Le mot a dejà ete trouve");
+									}
+								} else {
+									envoyerMessage(out, "Mot non present dans le dictionnaire.");
+								}
+						} else {
+							envoyerMessage(out, "Mot invalide, utilisez uniquement les lettres disponibles.");
+						}
+					} finally {
+						motLock.unlock();
+					}
+				}
+			}
+
+		//Thread du timer se termine
+			try {
+				timer.join();
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			}
+
+			//on vide le buffer
+			while (in.ready()) {
+				in.readLine();
+			}		
+
+			attendreAutreJoueur();
+			if(lettresParTour !=null){
+				lettresParTour = null;
+			}
+			
+			// Calcul du score et affichage du gagnant
+			trouverMotLePlusLongPossible(lettresDisponibles, out, in); // recherche du plus long mot possible
+			afficherScoreLettres(out, in, joueurId);
+			if (joueurId == 2){
+				motsJoueur.get(1).clear();
+				motsJoueur.get(2).clear();
+				motsUtilises.clear();
+			}
+		}
+
+
+	
+		//Verification de la validite des mots
+		private static boolean estValide(String mot, String lettresDisponibles) {
+		if (mot == null || mot.isEmpty()) {
+			return false; // Mot invalide si null ou vide
+		}
+
+		// Verifier que le mot contient uniquement des lettres majuscules
+		if (!mot.matches("[A-Z]+")) {
+			return false;
+		}
+
+		// Initialiser le tableau pour compter les lettres disponibles
+		int[] letterCount = new int[26];
+		for (char c : lettresDisponibles.toCharArray()) {
+			letterCount[c - 'A']++;
+		}
+
+		// Verifier chaque lettre du mot
+		for (char c : mot.toCharArray()) {
+			if (letterCount[c - 'A'] <= 0) {
+				return false; // Lettre non disponible ou dejà utilisee
+			}
+			letterCount[c - 'A']--; // Consommer la lettre
+		}
+		return true; // Mot valide
+		}
+
+			private static void afficherScoreLettres(PrintWriter out, BufferedReader in, int joueurId) throws IOException {
+			//détermination du mot le plus long des joueurs
+			String motLePlusLongJoueur1 = trouverMotLePlusLong(motsJoueur.get(1));
+			String motLePlusLongJoueur2 = trouverMotLePlusLong(motsJoueur.get(2));
+			
+			//Calcul des scores
+			if(joueurId == 2){
+				if (motLePlusLongJoueur1.length() > motLePlusLongJoueur2.length()) {
+					mettreAJourScore(1, 1);
+					mettreAJourScore(2, 0);
+				} else if (motLePlusLongJoueur2.length() > motLePlusLongJoueur1.length()) {
+					mettreAJourScore(1, 0);
+					mettreAJourScore(2, 1);
+				} else {
+					mettreAJourScore(1, 0);
+					mettreAJourScore(2, 0);
+				}
+			}
+
+			envoyerMessage(out, "Appuyer sur Entrée pour afficher les résultats de la manche ");            
+			in.readLine();
+			attendreAutreJoueur();
+			
+			envoyerMessage(out, "----------------------------------------------------------------------------------------------------");
+			envoyerMessage(out, "Résultats : ");
+			envoyerMessage(out, prenomsJoueurs.get(1) + " a trouve les mots : " + motsJoueur.get(1));
+			envoyerMessage(out, prenomsJoueurs.get(2) + " a trouve les mots : " + motsJoueur.get(2));
+			envoyerMessage(out, prenomsJoueurs.get(1) + " - Mot le plus long : " + motLePlusLongJoueur1 + "\n");
+			envoyerMessage(out, prenomsJoueurs.get(2) + " - Mot le plus long : " + motLePlusLongJoueur2 + "\n");
+
+			if (motLePlusLongJoueur1.length() > motLePlusLongJoueur2.length()) {
+				envoyerMessage(out, prenomsJoueurs.get(1) + " gagne cette manche !");
+			} else if (motLePlusLongJoueur2.length() > motLePlusLongJoueur1.length()) {
+				envoyerMessage(out, prenomsJoueurs.get(1) + " gagne cette manche!");
+			} else {
+				envoyerMessage(out, "Égalite !");
+			}
+		}
+		
+		//Methode pour prendre le mot le plus long des joueurs
+		private static String trouverMotLePlusLong(Set<String> mots) {
+			return mots.stream().max(Comparator.comparingInt(String::length)).orElse("");
+		}
+		
+		// Methode pour trouver le mot le plus long possible dans le dictionnaire
+		private static void trouverMotLePlusLongPossible(String lettresDisponibles, PrintWriter out, BufferedReader in) {
+			String motLePlusLongPossible = "";
+			for (String mot : DICTIONNAIRE) {
+				if (estValide(mot, lettresDisponibles)) {
+					if (mot.length() > motLePlusLongPossible.length()) {
+						motLePlusLongPossible = mot; // Mettre à jour le mot le plus long
+					}
+				}
+			}
+		 //   return motLePlusLongPossible;
+		 out.println("Le mot le plus long qui etait possible avec ses lettres etait : " + motLePlusLongPossible);
+		}
+		
+
+		// Mode CHIFFRES	
+		private void modeChiffres(PrintWriter out, BufferedReader in, int JoueurId) throws IOException { 
+			envoyerMessage(out, "Vous êtes dans le MODE Chiffres");
+			envoyerMessage(out, "(Précaution, merci de laisser " + prenomsJoueurs.get(1) + " taper en premier)");
+			envoyerMessage(out, "Taper Entrée pour commencer");
+			in.readLine();       
+			attendreAutreJoueur();
+			
+			// Génération des nombres et de la cible une seule fois par tour
+            synchronized (generationLock) {
+                if (nombresParTour == null) {
+                    nombresParTour = genererNombres();
+                    cibleParTour = random.nextInt(899) + 101;
+                }
+            }
+
+			// Vider le buffer de lecture
+			while (in.ready()) {
+				in.readLine();
+			}	
+
+
+			List<Integer> valeurs = new ArrayList<>(nombresParTour); // Copie pour éviter la modification directe
+			int cible = cibleParTour;
+			
+			
+			// Suivi des resultats intermediaires et des frequences d'utilisation
+			List<Integer> intermediateResults = new ArrayList<>(valeurs);
+			Set<Integer> usedNumbers = new HashSet<>();
+			double resultat = 0;
+			
+			//Création Thread pour le compte à rebours
+			tempsEcoule = false;
+			Thread timer = new Thread(() -> {
+				try {
+					Thread.sleep(30000); // attendre 30 secondes
+					tempsEcoule = true;
+						out.println("------------------TEMPS ECOULE-------------------\n \n \n");
+				} catch (InterruptedException e) {
+					Thread.currentThread().interrupt();
+				}
+			});
+			
+			envoyerMessage(out, "\nVous êtes dans le mode Chiffres. \nVous disposerez de 50 secondes pour trouver la meilleure combinaison.");
+			envoyerMessage(out, "Les nombres disponibles sont : " + valeurs);
+			envoyerMessage(out, "Le nombre à atteindre est : " + cible);
+			timer.start(); // Démarrer le compte à rebours
+			envoyerMessage(out, "Entrez votre expression : ");
+			
+			
+			//Vide le buffer avant de commencer
+			while (in.ready()) {
+			in.readLine();
+			}
+			//Création du verrou pour synchroniser la saisie et le traitement
+			Object inputLock = new Object();
+			
+			while (!tempsEcoule) {
+				synchronized (inputLock){
+					String expression = in.readLine();
+					expression = expression.trim(); // On fait le trim une seule fois
+
+					if (expression.isEmpty()){ // On vérifie simplement si c'est vide après le trim
+						continue;
+					}	
+					
+					// Créer des copies temporaires pour la validation
+					List<Integer> tempResults = new ArrayList<>(intermediateResults);
+					Set<Integer> tempUsed = new HashSet<>(usedNumbers);
+             
+					if (expressionValide(expression, tempResults, tempUsed)) {
+					//	envoyerMessage(out, "Expression valide, calcul en cours..."); // message de débogage
+					double result = evaluateExpression(expression);
+               
+						if (!Double.isNaN(result) && result >= 0 && result == (int) result) {
+							resultat = result;
+					
+							List<Integer> nouveauxNombresUtilises = extractNumbersFromExpression(expression);
+							for (Integer num : nouveauxNombresUtilises){
+								intermediateResults.remove(num);
+							}                     
+										 
+							intermediateResults.add((int) result);
+							usedNumbers.addAll(nouveauxNombresUtilises);
+					   
+							envoyerMessage(out, "=========================");
+							envoyerMessage(out, "Resultat de l'operation : " + (int) resultat);
+							 //Afficher les nombres utilisés et le nouveau résultat
+							envoyerMessage(out, "Le nombre à atteindre est " + cible);
+							envoyerMessage(out, "Les nombres qui ont été utilisés :" + nouveauxNombresUtilises);
+							envoyerMessage(out, "Les nombres à votre disposition : "  + intermediateResults);
+					
+							// Verifie si le joueur a atteint la cible
+							if (result == cible) {  // Comparaison stricte sans tolerance
+								envoyerMessage(out, "Bravo ! Vous avez trouvé la solution exacte : " + expression + " = " + (int) result);
+								break;
+							}                 
+						}
+					} else {
+							envoyerMessage(out, "Expression invalide : nombres non disponibles ou dejà utilises. Essayez encore.");
+							envoyerMessage(out, "Rappel - Nombres disponibles :" + intermediateResults);
+							envoyerMessage(out, "Nombres dejà utilisés : " + usedNumbers);
+					}
+				}
+			}
+
+		
+		
+		
+			if (joueurId == 1) { 
+				resultatLock.lock();
+				try {
+					nombreJoueur1 = trouverNombrePlusProche(intermediateResults, cible);
+				} finally {
+					resultatLock.unlock();
+				}
+			} else {
+				resultatLock.lock();
+				try {
+					nombreJoueur2 = trouverNombrePlusProche(intermediateResults, cible);
+				} finally {
+					resultatLock.unlock();
+				}
+			}
+		
+		
+			// Attendre que le timer se termine complètement
+		try {
+			timer.join();
+		} catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
+
+		// Vider le buffer de lecture
+		while (in.ready()) {
+			in.readLine();
+		}	
+		
+			//Affichage du resultat
+			String solutionOptimale = findBestSolution(valeurs, cible);
+			envoyerMessage(out, "---------------------------------------------------------------------------------------------------------");
+			envoyerMessage(out, "\nLa combinaison optimale etait \n" + solutionOptimale);
+			afficherScoreChiffres(out, in, joueurId, cible);
+			
+		 //réinitialisation de la liste de nombres et du nombre cible
+				attendreAutreJoueur();
+				if (nombresParTour != null) { // Réinitialisation uniquement après que le deuxième joueur a terminé
+				   nombresParTour = null;
+				   cibleParTour = 0;
+				}
+				
+				if (joueurId == 2) {
+					resultatLock.lock();
+					try {
+						nombreJoueur1 = 0;
+						nombreJoueur2 = 0;
+						} finally {
+						resultatLock.unlock();
+						}
+				}       
+			}	
+			
+			
+		public static boolean expressionValide(String expression, List<Integer> intermediateResults, Set<Integer> usedNumbers) {
+			List<Integer> numbersUsed = extractNumbersFromExpression(expression);
+		
+			// Vérifier que chaque nombre utilisé est disponible
+			for (int num : numbersUsed) {
+				// Vérifier si le nombre est dans les disponibles
+				if (!intermediateResults.contains(num)) {
+					return false; // Nombre non disponible
+				}
+			
+				// Vérifier si c'est un nombre initial déjà utilisé
+				if (usedNumbers.contains(num) && !isIntermediateResult(num, intermediateResults)) {
+					return false; // Nombre initial déjà utilisé
+				}
+			}
+			return true;
+		}
+
+		// Méthode  pour déterminer si un nombre est un nombre disponible ou non
+		private static boolean isIntermediateResult(int num, List<Integer> intermediateResults) {
+			// Si le nombre n'est pas dans intermediateResults, ce n'est clairement pas un résultat intermédiaire
+			if (!intermediateResults.contains(num)) {
+				return false;
+			}
+		
+			// Un résultat intermédiaire est un nombre qui n'était pas dans la liste initiale
+			// Le nombre est dans intermediateResults, vérifions s'il fait partie des nombres initiaux
+			for (int initialNum : nombresParTour) {
+				if (initialNum == num) {
+					return false; // C'est un nombre initial
+				}
+			}
+			return true; // C'est un résultat intermédiaire
+		}
+
+		
+		public static List<Integer> extractNumbersFromExpression(String expression) {
+			List<Integer> numbers = new ArrayList<>();
+			Matcher matcher = Pattern.compile("\\b\\d+\\b").matcher(expression);
+			while (matcher.find()) {
+				numbers.add(Integer.parseInt(matcher.group()));
+			}
+			return numbers;
+		}
+		
+		
+		public static double evaluateExpression(String expression) {
+		// Supprimer les espaces
+		expression = expression.replaceAll("\\s+", "");
+		
+		// Vérifier si l'expression est vide
+		if (expression == null || expression.isEmpty()) {
+			return Double.NaN;
+		}
+		
+		// Trouver l'opérateur et sa position
+		int operatorIndex = -1;
+		char operator = ' ';
+		
+		// Chercher l'opérateur dans l'expression
+		for (int i = 0; i < expression.length(); i++) {
+			char c = expression.charAt(i);
+			if (c == '+' || c == '-' || c == '*' || c == '/') {
+				operatorIndex = i;
+				operator = c;
+				break;
+			}
+		}
+		
+		// Vérifier si un opérateur a été trouvé
+		if (operatorIndex == -1) {
+			return Double.NaN;
+		}
+		
+		try {
+			// Extraire et parser les opérandes
+			int operand1 = Integer.parseInt(expression.substring(0, operatorIndex));
+			int operand2 = Integer.parseInt(expression.substring(operatorIndex + 1));
+			
+			// Effectuer l'opération
+			return switch (operator) {
+				case '+' -> operand1 + operand2;
+				case '-' -> operand1 - operand2;
+				case '*' -> operand1 * operand2;
+				case '/' -> operand2 != 0 ? (double) operand1 / operand2 : Double.NaN;
+				default -> Double.NaN;
+			};
+		} catch (NumberFormatException e) {
+			return Double.NaN;
+		}
+	}
+
+		private int trouverNombrePlusProche(List<Integer> resultats, int cible) {
+			return resultats.stream()
+				.min((a, b) -> {
+				int diffA = Math.abs(a - cible);
+				int diffB = Math.abs(b - cible);
+				return Integer.compare(diffA, diffB);
+			})
+			.orElse(0); 
+		}
+		
+		private static void afficherScoreChiffres(PrintWriter out, BufferedReader in, int joueurId, int cible) throws IOException {     
+			int diffJoueur1 = Math.abs(nombreJoueur1 - cible);
+			int diffJoueur2 = Math.abs(nombreJoueur2 - cible);
+		
+			//Calcul des scores
+			if (joueurId == 2){
+				if (diffJoueur1 < diffJoueur2) {
+					mettreAJourScore(1, 1);
+					mettreAJourScore(2, 0);
+				} else if (diffJoueur1 > diffJoueur2) {
+					mettreAJourScore(1, 0);
+					mettreAJourScore(2, 1);
+				} else {
+					mettreAJourScore(1, 0);
+					mettreAJourScore(2, 0);
+				}
+			}
+			
+			envoyerMessage(out, "Appuyer sur Entrée pour afficher les résultats...");            
+			in.readLine();	
+			attendreAutreJoueur();
+			envoyerMessage(out, "----------------------------------------------------------------------------------------------------");
+			envoyerMessage(out, "Resultats :");
+			envoyerMessage(out, prenomsJoueurs.get(1) + " a trouve le nombre : " + nombreJoueur1);
+			envoyerMessage(out, prenomsJoueurs.get(2) + " a trouve le nombre : " + nombreJoueur2);
+	  
+			if (diffJoueur1 < diffJoueur2) { // Joueur 1 est plus proche de la cible
+				envoyerMessage(out, prenomsJoueurs.get(1) + " gagne cette manche!");
+			} else if (diffJoueur1 > diffJoueur2) { // Joueur 2 est plus proche de la cible
+				envoyerMessage(out, prenomsJoueurs.get(2) + " gagne cette manche!");
+			} else { // Les deux joueurs sont à égalité
+				envoyerMessage(out, "Égalité !");
+			}	
+		}
+		public static String findBestSolution(List<Integer> valeurs, int cible) {
+			StringBuilder steps = new StringBuilder();
+			if (findSolutionRecursively(valeurs, cible, steps)) {
+				return steps.toString();
+			} else {
+				return "Aucune solution exacte n'a ete trouvee.";
+			}
+		}
+		public static boolean findSolutionRecursively(List<Integer> valeurs, int cible, StringBuilder steps) {
+			if (valeurs.size() == 1) {
+				if (valeurs.get(0) == cible) {
+					steps.append("Résultat final : ").append(valeurs.get(0)).append("\n");
+					return true;
+				}
+				return false;
+			}
+			
+			for (int i = 0; i < valeurs.size(); i++) {
+				for (int j = i + 1; j < valeurs.size(); j++) {
+					int a = valeurs.get(i);
+					int b = valeurs.get(j);
+					List<Integer> remaining = new ArrayList<>(valeurs);
+					remaining.remove(j);
+					remaining.remove(i);
+					remaining.add(a + b);
+					steps.append(a).append(" + ").append(b).append(" = ").append(a + b).append("\n");
+					if (findSolutionRecursively(remaining, cible, steps)) return true;
+					remaining.remove(remaining.size() - 1);
+					steps.setLength(steps.length() - (a + " + " + b + " = " + (a + b) + "\n").length());
+
+					if (a > b) {
+						remaining.add(a - b);
+						steps.append(a).append(" - ").append(b).append(" = ").append(a - b).append("\n");
+						if (findSolutionRecursively(remaining, cible, steps)) return true;
+						remaining.remove(remaining.size() - 1);
+						steps.setLength(steps.length() - (a + " - " + b + " = " + (a - b) + "\n").length());
+					}
+
+					remaining.add(a * b);
+					steps.append(a).append(" * ").append(b).append(" = ").append(a * b).append("\n");
+					if (findSolutionRecursively(remaining, cible, steps)) return true;
+					remaining.remove(remaining.size() - 1);
+					steps.setLength(steps.length() - (a + " * " + b + " = " + (a * b) + "\n").length());
+
+					if (b != 0 && a % b == 0) {
+						remaining.add(a / b);
+						steps.append(a).append(" / ").append(b).append(" = ").append(a / b).append("\n");
+						if (findSolutionRecursively(remaining, cible, steps)) return true;
+						remaining.remove(remaining.size() - 1);
+						steps.setLength(steps.length() - (a + " / " + b + " = " + (a / b) + "\n").length());
+					}
+				}
+			}
+			return false;
+		}
+	}
+	
+	private static void chargerDictionnaire(String nomFichier) {
+		try (BufferedReader br = new BufferedReader(new FileReader(nomFichier))) {
+			String ligne;
+			while ((ligne = br.readLine()) != null) {
+				DICTIONNAIRE.add(ligne.trim().toUpperCase());
+			}
+		} catch (IOException e) {
+			System.err.println("Erreur lors du chargement du dictionnaire : " + e.getMessage());
+		}
+	}
+		
+	public static void mettreAJourScore(int joueurId, int points) {
+		scoreLock.lock();
+		try {
+			scores.merge(joueurId, points, Integer::sum); // Ajoute les points au score existant 
+		} finally {
+			scoreLock.unlock();
+		}
+	}
+	
+	private static String genererLettres(int length){
+	String chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        Random random = new Random();
+        StringBuilder lettres = new StringBuilder();
+        for (int i = 0; i < length; i++) {
+            lettres.append(chars.charAt(random.nextInt(chars.length())));
+        }
+        return lettres.toString();
+	}
+
+    public static List<Integer> genererNombres() {
+        List<Integer> valeurs = new ArrayList<>();
+        while (valeurs.size() < 6) {
+            int number = NBRDISPO.get(random.nextInt(NBRDISPO.size()));
+            if (!valeurs.contains(number)) {
+                valeurs.add(number);
+            }
+        }
+        return valeurs;
+    }
+}
+

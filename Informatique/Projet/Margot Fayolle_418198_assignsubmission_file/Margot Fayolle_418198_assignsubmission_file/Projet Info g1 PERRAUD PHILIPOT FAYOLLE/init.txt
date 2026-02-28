@@ -1,0 +1,31 @@
+\documentclass{article}
+\usepackage[utf8]{inputenc}
+\usepackage{tikz}
+\usetikzlibrary{positioning,shapes.geometric}
+\tikzstyle{carre}=[rectangle,rounded corners,draw=red!80,fill=red!10,
+inner ysep=0.2cm,text width=2cm,text centered]
+\tikzstyle{losange}=[diamond,draw=blue!80,fill=blue!10, inner
+ysep=0.1cm,text width=1cm,text centered]
+\tikzstyle{cercle}=[draw,circle]
+\begin{document}
+\begin{tikzpicture}
+
+
+
+
+** figures testées non acceptées: triangle, square
+** figures testées acceptées: ellipse, rectangle, circle, diamond
+
+**rounded=> arrondis (picky ou rien du tout pour angles droits)
+
+**en enlevant paramètres sur les paramètres de la figure, figure appelée est blanche avec contour noir
+**draw => contour de la figure
+**fill=> intérieur de la figure
+**!=> à mettre après la couleur et avant le nombre (permet de considérer l'instruction sur la couleur
+**nombre=> intensité de la couleur (0 transparent, plus nombre grand et plus couleur foncée)(ne sert à rien de mettre des nombres négatifs)
+
+**en enlevant les paramètres sur la taille de la figure: obtention de figures de la taille du texte
+**ysep=>hauteur
+**width=> longueur
+** text centered=> à droite par défault
+

@@ -1,0 +1,6 @@
+pizza 2
+arbre 3
+abeille 37
+rrgsr 3
+sgsg 16
+maya 35

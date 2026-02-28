@@ -1,0 +1,22 @@
+Algo Test
+Variables
+i, j = entiers
+i = 0
+Début
+Ecrire (donnez la valeur de j)
+Lire(j)
+Si i<j alors
+	Ecrire (OK!)
+Sinon 
+ ecrire (non)
+Finsi
+Selon (j)
+i<j: i inférieur à j
+i>j: i supérieur à j
+i égal j:
+FinSelon
+Tant que (i = 2) faire
+j = 3 + i
+i = i + 1
+Fin tantque
+Fin
